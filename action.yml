@@ -74,6 +74,13 @@ inputs:
     description: Release date (RFC 3339, e.g. 2026-11-05T12:00:00Z). Used only when the release is created.
     required: false
     default: ""
+  pin:
+    description: >-
+      true pins the release, so the organization's retention setting (keep the newest
+      releases active) never archives it: for a long-term support build. Needs Affectra
+      with release pins (ADR 0062).
+    required: false
+    default: "false"
   sign:
     description: >-
       true signs each SBOM with Sigstore (cosign sign-blob, keyless) and uploads the signature with it.
@@ -129,4 +136,5 @@ runs:
         AFFECTRA_BUILD_CONFIG: ${{ inputs.build-config }}
         AFFECTRA_RELEASED_AT: ${{ inputs.released-at }}
         AFFECTRA_SIGN: ${{ inputs.sign }}
+        AFFECTRA_PIN: ${{ inputs.pin }}
       run: bash "$GITHUB_ACTION_PATH/upload.sh"

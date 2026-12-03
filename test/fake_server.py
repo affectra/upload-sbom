@@ -82,6 +82,8 @@ class H(BaseHTTPRequestHandler):
             f.write(str(count))
         with open(countfile + ".paths", "a") as f:
             f.write(f"{self.path.split('?')[0]} {self.headers.get('Content-Type', '').split(';')[0]}\n")
+        with open(countfile + ".urls", "a") as f:
+            f.write(self.path + "\n")
         status, _, retry = item.partition(":")
         self.send_response(int(status))
         path = self.path.split("?")[0]
