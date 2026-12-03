@@ -15,7 +15,7 @@
 #   signatures, one path or glob per line), AFFECTRA_BUILD_CONFIG (optional; one Kconfig file:
 #   sdkconfig, Zephyr or Linux .config), AFFECTRA_RELEASED_AT (optional), AFFECTRA_SIGN (true: sign
 #   each file with cosign; otherwise <file>.sigstore.json is sent if it
-#   exists, ADR 0007),
+#   exists, ADR 0007), AFFECTRA_PIN (true: pin the release, ADR 0062),
 #   and for authentication either
 #   AFFECTRA_API_KEY or nothing: then the job's GitHub OIDC token is used
 #   (needs `permissions: id-token: write`), with AFFECTRA_AUDIENCE as its
@@ -73,6 +73,11 @@ true) sign=1 ;;
 false | "") sign=0 ;;
 *) fail "input sign must be true or false, not \"$AFFECTRA_SIGN\"" ;;
 esac
+case ${AFFECTRA_PIN:-false} in
+true) pin=1 ;;
+false | "") pin=0 ;;
+*) fail "input pin must be true or false, not \"$AFFECTRA_PIN\"" ;;
+esac
 if [ "$sign" = 1 ]; then
 	command -v cosign >/dev/null ||
 		fail "sign: true needs cosign on the runner; add the step \"uses: sigstore/cosign-installer@v3\" before this one"
@@ -129,6 +134,7 @@ variant=$(printf '%s' "${AFFECTRA_VARIANT:-}" | sed -e 's/^[[:space:]]*//' -e 's
 query="product=$(uri "$AFFECTRA_PRODUCT")&version=$(uri "$AFFECTRA_VERSION")"
 [ -z "$variant" ] || query+="&variant=$(uri "$variant")"
 [ -z "$AFFECTRA_RELEASED_AT" ] || query+="&released_at=$(uri "$AFFECTRA_RELEASED_AT")"
+[ "$pin" = 0 ] || query+="&pin=true"
 org_base="$base/v1/orgs/$(uri "$AFFECTRA_ORG")"
 
 # --- expand the file lists ---

@@ -30,6 +30,8 @@ provenance=""
 app_url=""
 # build_config is the build-config input; empty: none.
 build_config=""
+# pin is the pin input; empty: not set.
+pin=""
 # model_signature is the model-signature input; empty: none.
 model_signature=""
 
@@ -39,7 +41,7 @@ failures=0
 check() {
 	local name=$1 want_exit=$2 want_reqs=$3 want_sleeps=$4 pattern=$5
 	shift 5
-	rm -f "$work/port" "$work/count" "$work/count.paths" "$work/sleeps" "$work/out" "$work/ghout" "$work/summary"
+	rm -f "$work/port" "$work/count" "$work/count.paths" "$work/count.urls" "$work/sleeps" "$work/out" "$work/ghout" "$work/summary"
 	python3 "$root/test/fake_server.py" "$work/port" "$work/count" "$@" &
 	srv_pid=$!
 	while [ ! -s "$work/port" ]; do command sleep 0.05; done
@@ -50,7 +52,7 @@ check() {
 			AFFECTRA_URL="http://127.0.0.1:$(cat "$work/port")" AFFECTRA_ORG=acme \
 			AFFECTRA_PRODUCT=p AFFECTRA_VERSION=1 AFFECTRA_SBOM=sbom.json \
 			AFFECTRA_RELEASED_AT="" AFFECTRA_API_KEY=testkey AFFECTRA_PROVENANCE="$provenance" AFFECTRA_APP_URL="$app_url" \
-			AFFECTRA_BUILD_CONFIG="$build_config" AFFECTRA_MODEL_SIGNATURE="$model_signature" \
+			AFFECTRA_BUILD_CONFIG="$build_config" AFFECTRA_MODEL_SIGNATURE="$model_signature" AFFECTRA_PIN="$pin" \
 			GITHUB_OUTPUT="$work/ghout" GITHUB_STEP_SUMMARY="$work/summary" \
 			bash "$root/upload.sh"
 	) >"$work/out" 2>&1 || exit_code=$?
@@ -185,6 +187,25 @@ check "build config glob matching two files fails before uploading" 1 0 "" "buil
 build_config="missing.config"
 check "build config that doesn't exist fails before uploading" 1 0 "" "not a file: missing.config" 201
 build_config=""
+
+# pin: true asks the SBOM upload to pin the release.
+pin=true
+check "pin: true" 0 1 "" "uploaded" 201
+if grep -q '^/v1/orgs/acme/sbom-uploads?.*&pin=true' "$work/count.urls"; then
+	echo "ok   pin: the upload carries pin=true"
+else
+	echo "FAIL pin: got"; sed 's/^/     /' "$work/count.urls"; failures=$((failures + 1))
+fi
+pin=false
+check "pin: false" 0 1 "" "uploaded" 201
+if grep -q 'pin=' "$work/count.urls"; then
+	echo "FAIL pin: false sent pin"; failures=$((failures + 1))
+else
+	echo "ok   pin: false sends no pin"
+fi
+pin=yes
+check "pin must be true or false" 1 0 "" "input pin must be true or false" 201
+pin=""
 
 # The release link: url itself when it isn't an api. host, else app-url.
 release_link() { sed -n '/^release-url<</{n;p;}' "$work/ghout"; }
