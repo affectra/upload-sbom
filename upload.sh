@@ -79,6 +79,10 @@ false | "") pin=0 ;;
 *) fail "input pin must be true or false, not \"$AFFECTRA_PIN\"" ;;
 esac
 if [ "$sign" = 1 ]; then
+	# cosign signs with Sigstore's public-good instance, whose log is public (ADR 0007 §8).
+	if [ -n "${GITHUB_EVENT_PATH:-}" ] && [ "$(jq -r '.repository.private // false' "$GITHUB_EVENT_PATH" 2>/dev/null)" = true ]; then
+		warning "sign: true in a private repository puts its name, workflow and commit in Sigstore's public log (Rekor); use actions/attest-sbom instead, which signs with GitHub's own Sigstore and logs nothing publicly"
+	fi
 	command -v cosign >/dev/null ||
 		fail "sign: true needs cosign on the runner; add the step \"uses: sigstore/cosign-installer@v3\" before this one"
 	[ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] ||
