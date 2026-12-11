@@ -34,6 +34,9 @@ build_config=""
 pin=""
 # model_signature is the model-signature input; empty: none.
 model_signature=""
+# sign is the sign input; event is GITHUB_EVENT_PATH.
+sign=""
+event=""
 
 failures=0
 # check NAME EXIT REQUESTS SLEEPS OUTPUT_PATTERN SCRIPT...
@@ -52,7 +55,7 @@ check() {
 			AFFECTRA_URL="http://127.0.0.1:$(cat "$work/port")" AFFECTRA_ORG=acme \
 			AFFECTRA_PRODUCT=p AFFECTRA_VERSION=1 AFFECTRA_SBOM=sbom.json \
 			AFFECTRA_RELEASED_AT="" AFFECTRA_API_KEY=testkey AFFECTRA_PROVENANCE="$provenance" AFFECTRA_APP_URL="$app_url" \
-			AFFECTRA_BUILD_CONFIG="$build_config" AFFECTRA_MODEL_SIGNATURE="$model_signature" AFFECTRA_PIN="$pin" \
+			AFFECTRA_BUILD_CONFIG="$build_config" AFFECTRA_MODEL_SIGNATURE="$model_signature" AFFECTRA_PIN="$pin" AFFECTRA_SIGN="$sign" GITHUB_EVENT_PATH="$event" \
 			GITHUB_OUTPUT="$work/ghout" GITHUB_STEP_SUMMARY="$work/summary" \
 			bash "$root/upload.sh"
 	) >"$work/out" 2>&1 || exit_code=$?
@@ -245,5 +248,20 @@ if grep -qF "api https://api.affectra.eu, app https://app.affectra.eu" <<<"$out"
 else
 	echo "FAIL default url:"; printf '     %s\n' "$out"; failures=$((failures + 1))
 fi
+
+# sign: true in a private repository warns (cosign logs it publicly); cosign
+# or the OIDC token is missing on the test runner, so the run stops before uploading.
+printf '{"repository":{"private":true}}' >"$work/event-private.json"
+printf '{"repository":{"private":false}}' >"$work/event-public.json"
+sign=true
+event="$work/event-private.json"
+check "sign: true in a private repository warns about the public log" 1 0 "" "::warning::sign: true in a private repository" 201
+event="$work/event-public.json"
+check "sign: true in a public repository: no warning" 1 0 "" "sign: true needs" 201
+if grep -qF "private repository" "$work/out"; then
+	echo "FAIL sign: true in a public repository warned"; failures=$((failures + 1))
+fi
+sign=""
+event=""
 
 [ "$failures" = 0 ] || exit 1
