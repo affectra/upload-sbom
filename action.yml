@@ -81,6 +81,16 @@ inputs:
       with release pins (ADR 0062).
     required: false
     default: "false"
+  parts:
+    description: >-
+      The releases this release is made of, set after the uploads: one
+      "product[/variant]@version role [name]" per line, e.g. "flask-app@0.7.19 image backend".
+      The role is image, os, firmware, model, agent or other; the name is optional and is the rest
+      of the line. Each part must already be in Affectra (upload its SBOMs first, as its own product),
+      and the list replaces the release's parts. Product and variant names can't contain spaces here.
+      Needs Affectra with system releases (ADR 0091).
+    required: false
+    default: ""
   sign:
     description: >-
       true signs each SBOM with Sigstore (cosign sign-blob, keyless) and uploads the signature with it.
@@ -137,4 +147,5 @@ runs:
         AFFECTRA_RELEASED_AT: ${{ inputs.released-at }}
         AFFECTRA_SIGN: ${{ inputs.sign }}
         AFFECTRA_PIN: ${{ inputs.pin }}
+        AFFECTRA_PARTS: ${{ inputs.parts }}
       run: bash "$GITHUB_ACTION_PATH/upload.sh"

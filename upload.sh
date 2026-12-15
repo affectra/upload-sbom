@@ -3,7 +3,9 @@
 # version (POST /v1/orgs/{org}/sbom-uploads, ADR 0005 and ADR 0011), then
 # build provenance bundles and model signatures to the same release
 # (POST /v1/orgs/{org}/attestation-uploads, ADR 0024 and ADR 0048) and a Kconfig build
-# config (POST /v1/orgs/{org}/build-config-uploads, ADR 0034).
+# config (POST /v1/orgs/{org}/build-config-uploads, ADR 0034), and last sets the
+# release's parts, other releases it is made of (POST /v1/orgs/{org}/release-parts,
+# ADR 0091).
 #
 # Settings come from the environment (action.yml sets them):
 #   AFFECTRA_URL (optional: default https://api.affectra.eu, the hosted service),
@@ -16,6 +18,7 @@
 #   sdkconfig, Zephyr or Linux .config), AFFECTRA_RELEASED_AT (optional), AFFECTRA_SIGN (true: sign
 #   each file with cosign; otherwise <file>.sigstore.json is sent if it
 #   exists, ADR 0007), AFFECTRA_PIN (true: pin the release, ADR 0062),
+#   AFFECTRA_PARTS (optional; one "product[/variant]@version role [name]" per line),
 #   and for authentication either
 #   AFFECTRA_API_KEY or nothing: then the job's GitHub OIDC token is used
 #   (needs `permissions: id-token: write`), with AFFECTRA_AUDIENCE as its
@@ -78,6 +81,35 @@ true) pin=1 ;;
 false | "") pin=0 ;;
 *) fail "input pin must be true or false, not \"$AFFECTRA_PIN\"" ;;
 esac
+
+# Parts (ADR 0091 §4): one "product[/variant]@version role [name]" per line,
+# checked before anything is uploaded. The name is the rest of the line.
+parts_json="[]" parts_count=0
+while IFS= read -r line || [ -n "$line" ]; do
+	line=$(printf '%s' "$line" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
+	[ -n "$line" ] || continue
+	read -r part_ref part_role part_name <<<"$line"
+	case $part_ref in
+	?*@?*) ;;
+	*) fail "parts: \"$line\" must be product[/variant]@version role [name]" ;;
+	esac
+	part_version=${part_ref##*@} part_product=${part_ref%@*} part_variant=""
+	case $part_product in */*)
+		part_variant=${part_product##*/}
+		part_product=${part_product%/*}
+		;;
+	esac
+	[ -n "$part_product" ] || fail "parts: \"$line\" names no product"
+	case ${part_role:-} in
+	image | os | firmware | model | agent | other) ;;
+	*) fail "parts: \"$line\": the role must be one of image, os, firmware, model, agent, other" ;;
+	esac
+	parts_json=$(jq -c --arg p "$part_product" --arg v "$part_variant" --arg ver "$part_version" \
+		--arg r "$part_role" --arg n "${part_name:-}" \
+		'. + [{product: $p, variant: $v, version: $ver, role: $r, name: $n}]' <<<"$parts_json")
+	parts_count=$((parts_count + 1))
+done <<<"${AFFECTRA_PARTS:-}"
+
 if [ "$sign" = 1 ]; then
 	# cosign signs with Sigstore's public-good instance, whose log is public (ADR 0007 §8).
 	if [ -n "${GITHUB_EVENT_PATH:-}" ] && [ "$(jq -r '.repository.private // false' "$GITHUB_EVENT_PATH" 2>/dev/null)" = true ]; then
@@ -137,6 +169,8 @@ fi
 variant=$(printf '%s' "${AFFECTRA_VARIANT:-}" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')
 query="product=$(uri "$AFFECTRA_PRODUCT")&version=$(uri "$AFFECTRA_VERSION")"
 [ -z "$variant" ] || query+="&variant=$(uri "$variant")"
+# The release by name, without the settings only an upload takes.
+release_query=$query
 [ -z "$AFFECTRA_RELEASED_AT" ] || query+="&released_at=$(uri "$AFFECTRA_RELEASED_AT")"
 [ "$pin" = 0 ] || query+="&pin=true"
 org_base="$base/v1/orgs/$(uri "$AFFECTRA_ORG")"
@@ -320,6 +354,17 @@ post() {
 			fail "this Affectra instance does not accept $upload_kind yet (404); leave out ${upload_input}, or ask your Affectra admin to upgrade" ;;
 		*/build-config-uploads\?*) [ "$announced" = 1 ] &&
 			fail "this Affectra instance does not accept build configs yet (404); leave out build-config, or ask your Affectra admin to upgrade" ;;
+		*/release-parts\?*)
+			# release.notFound names the part (params.part, from 0) that isn't in Affectra.
+			if [ "$(jq -r '.code? // empty' <<<"$body" 2>/dev/null)" = release.notFound ]; then
+				part=$(jq -r '.params.part // empty' <<<"$body" 2>/dev/null)
+				if [ -n "$part" ]; then
+					fail "part $((part + 1)) of parts is not in Affectra (404): $msg. Upload each part's SBOMs (as its own product and version) before naming it here"
+				fi
+				fail "the release is not in Affectra (404): $msg"
+			fi
+			[ "$announced" = 1 ] &&
+				fail "this Affectra instance does not accept parts yet (404); leave out parts, or ask your Affectra admin to upgrade" ;;
 		esac
 		[ "$auth" = key ] && fail "organization \"$AFFECTRA_ORG\" not found for this API key (404). The key must belong to that organization."
 		fail "organization \"$AFFECTRA_ORG\" does not trust $repo for this run (404). An admin adds it in Affectra under Trusted publishers; check its workflow, ref and environment restrictions (this run: ${GITHUB_WORKFLOW_REF:-unknown workflow})."
@@ -542,6 +587,30 @@ if [ -n "$build_config" ]; then
 	fi
 fi
 
+# The parts go last: they name releases that exist already, and set the
+# release's whole list of parts (ADR 0091 §4). Not after a failed upload,
+# so a broken run doesn't change what the release is made of.
+parts_rows=""
+if [ "$parts_count" -gt 0 ]; then
+	if [ "$failed" != 0 ]; then
+		warning "parts not set: an upload above failed"
+	elif post "" "$org_base/release-parts?$release_query" -H "Content-Type: application/json" \
+		--data-binary "$(jq -c '{parts: .}' <<<"$parts_json")"; then
+		case $code in
+		204)
+			echo "parts: set $parts_count"
+			parts_rows=$(jq -r '.[] | "| `\(.product)\(if .variant == "" then "" else " / " + .variant end)` | `\(.version)` | \(.role) | \(.name) |"' <<<"$parts_json")
+			;;
+		*)
+			error "setting the parts failed ($code): $msg"
+			failed=1
+			;;
+		esac
+	else
+		failed=1
+	fi
+fi
+
 if [ -n "$release_id" ]; then
 	release_url="$app/#/release/$release_id"
 	# No base: the web app compares with the release's previous one (RFC 0048).
@@ -577,6 +646,12 @@ if [ -n "$release_id" ]; then
 		summary "| Build config | Result | Recognised | Symbols |"
 		summary "| --- | --- | --- | --- |"
 		summary "$build_config_row"
+	fi
+	if [ -n "$parts_rows" ]; then
+		summary ""
+		summary "| Part | Version | Role | Name |"
+		summary "| --- | --- | --- | --- |"
+		summary "$parts_rows"
 	fi
 	summary ""
 	summary "[Open the release in Affectra]($release_url). Vulnerabilities appear there once matching has run (usually within a minute)."
