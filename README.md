@@ -97,6 +97,31 @@ SHA-256 (the default), up to 1024 files and 1 MiB per signature.
 Affectra lists the signed files on the release's **Artifacts** tab, "Model files, signed by"
 this workflow, and links them to the model in the AI BOM by digest.
 
+### A system made of other releases
+
+A machine is often several releases: container images, an OS image, firmware, a model,
+each built and versioned on its own. Upload each as its own product, then name them as
+the parts of the machine's release with `parts`, one `product[/variant]@version role [name]`
+per line. The role is `image`, `os`, `firmware`, `model`, `agent` or `other`. Affectra then
+shows the parts' findings on the machine's release and writes a system BOM that links
+their SBOMs.
+
+```yaml
+      - uses: affectra/upload-sbom@v2
+        with:
+          organization: acme
+          product: Robot
+          version: ${{ github.ref_name }}
+          sbom: build/sbom/host.cdx.json
+          parts: |
+            robot-backend@${{ github.ref_name }} image backend
+            robot-bridge@${{ github.ref_name }} image
+            motor-firmware/rev-b@2.1 firmware motor board
+```
+
+The parts go last, after the uploads, and replace the release's list of parts. Each part
+must already be in Affectra, so run their uploads first, for example in earlier jobs.
+
 ## Documentation
 
 Everything else is in the Affectra documentation:

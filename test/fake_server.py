@@ -84,10 +84,15 @@ class H(BaseHTTPRequestHandler):
             f.write(f"{self.path.split('?')[0]} {self.headers.get('Content-Type', '').split(';')[0]}\n")
         with open(countfile + ".urls", "a") as f:
             f.write(self.path + "\n")
+        if self.path.split("?")[0].endswith("/release-parts"):
+            with open(countfile + ".parts", "wb") as f:
+                f.write(request)
         status, _, retry = item.partition(":")
         self.send_response(int(status))
         path = self.path.split("?")[0]
-        if int(status) < 300:
+        if int(status) == 204:
+            body, ctype = None, "application/json"
+        elif int(status) < 300:
             if path.endswith("/attestation-uploads"):
                 body = MODEL_SIGNATURE if b"model_signing" in request else PROVENANCE
             elif path.endswith("/build-config-uploads"):
@@ -95,6 +100,10 @@ class H(BaseHTTPRequestHandler):
             else:
                 body = OK
             ctype = "application/json"
+        elif int(status) == 404 and path.endswith("/release-parts"):
+            # The second part isn't in Affectra.
+            body = {"code": "release.notFound", "detail": "no product with this name", "params": {"field": "product", "part": 1}}
+            ctype = "application/problem+json"
         elif int(status) in CODES and path.endswith("/build-config-uploads"):
             body = {"code": CODES[int(status)], "detail": "Refused"}
             ctype = "application/problem+json"
@@ -104,7 +113,7 @@ class H(BaseHTTPRequestHandler):
         if retry:
             self.send_header("Retry-After", retry)
         self.send_header("Content-Type", ctype)
-        data = json.dumps(body).encode()
+        data = b"" if body is None else json.dumps(body).encode()
         self.send_header("Content-Length", str(len(data)))
         self.end_headers()
         self.wfile.write(data)

@@ -32,6 +32,8 @@ app_url=""
 build_config=""
 # pin is the pin input; empty: not set.
 pin=""
+# parts is the parts input; empty: none.
+parts=""
 # model_signature is the model-signature input; empty: none.
 model_signature=""
 # sign is the sign input; event is GITHUB_EVENT_PATH.
@@ -44,7 +46,7 @@ failures=0
 check() {
 	local name=$1 want_exit=$2 want_reqs=$3 want_sleeps=$4 pattern=$5
 	shift 5
-	rm -f "$work/port" "$work/count" "$work/count.paths" "$work/count.urls" "$work/sleeps" "$work/out" "$work/ghout" "$work/summary"
+	rm -f "$work/port" "$work/count" "$work/count.paths" "$work/count.urls" "$work/count.parts" "$work/sleeps" "$work/out" "$work/ghout" "$work/summary"
 	python3 "$root/test/fake_server.py" "$work/port" "$work/count" "$@" &
 	srv_pid=$!
 	while [ ! -s "$work/port" ]; do command sleep 0.05; done
@@ -55,7 +57,7 @@ check() {
 			AFFECTRA_URL="http://127.0.0.1:$(cat "$work/port")" AFFECTRA_ORG=acme \
 			AFFECTRA_PRODUCT=p AFFECTRA_VERSION=1 AFFECTRA_SBOM=sbom.json \
 			AFFECTRA_RELEASED_AT="" AFFECTRA_API_KEY=testkey AFFECTRA_PROVENANCE="$provenance" AFFECTRA_APP_URL="$app_url" \
-			AFFECTRA_BUILD_CONFIG="$build_config" AFFECTRA_MODEL_SIGNATURE="$model_signature" AFFECTRA_PIN="$pin" AFFECTRA_SIGN="$sign" GITHUB_EVENT_PATH="$event" \
+			AFFECTRA_BUILD_CONFIG="$build_config" AFFECTRA_MODEL_SIGNATURE="$model_signature" AFFECTRA_PIN="$pin" AFFECTRA_PARTS="$parts" AFFECTRA_SIGN="$sign" GITHUB_EVENT_PATH="$event" \
 			GITHUB_OUTPUT="$work/ghout" GITHUB_STEP_SUMMARY="$work/summary" \
 			bash "$root/upload.sh"
 	) >"$work/out" 2>&1 || exit_code=$?
@@ -209,6 +211,32 @@ fi
 pin=yes
 check "pin must be true or false" 1 0 "" "input pin must be true or false" 201
 pin=""
+
+# parts: set after the SBOM, by name, to release-parts on the same release.
+parts=$'flask-app@0.7.19 image backend\n\n  firmware/rev-b@2.1 firmware  motor board  \n'
+check "parts: set after the upload" 0 2 "" "parts: set 2" 201 204
+want='{"parts":[{"product":"flask-app","variant":"","version":"0.7.19","role":"image","name":"backend"},{"product":"firmware","variant":"rev-b","version":"2.1","role":"firmware","name":"motor board"}]}'
+if [ "$(jq -c . "$work/count.parts")" = "$want" ] &&
+	tail -1 "$work/count.urls" | grep -qx '/v1/orgs/acme/release-parts?product=p&version=1' &&
+	tail -1 "$work/count.paths" | grep -qx '/v1/orgs/acme/release-parts application/json'; then
+	echo "ok   parts: the body and the release by name"
+else
+	echo "FAIL parts: got"; cat "$work/count.parts"; echo; sed 's/^/     /' "$work/count.urls" "$work/count.paths"; failures=$((failures + 1))
+fi
+# shellcheck disable=SC2016 # literal backticks: Markdown code in the summary
+if grep -qF '| `firmware / rev-b` | `2.1` | firmware | motor board |' "$work/summary"; then
+	echo "ok   parts: listed in the job summary"
+else
+	echo "FAIL parts: summary"; sed 's/^/     /' "$work/summary"; failures=$((failures + 1))
+fi
+check "parts: a part not in Affectra names it" 1 2 "" "part 2 of parts is not in Affectra (404)" 201 404
+check "parts: not set after a failed upload" 1 1 "" "parts not set: an upload above failed" 400
+check "parts: a 500 is retried, then fails" 1 6 "1 2 4 8" "setting the parts failed (500)" 201 500
+parts="flask-app@0.7.19 container"
+check "parts: an unknown role stops before uploading" 1 0 "" "the role must be one of image, os, firmware, model, agent, other" 201
+parts="flask-app image"
+check "parts: a line without a version stops before uploading" 1 0 "" "must be product[/variant]@version role [name]" 201
+parts=""
 
 # The release link: url itself when it isn't an api. host, else app-url.
 release_link() { sed -n '/^release-url<</{n;p;}' "$work/ghout"; }
