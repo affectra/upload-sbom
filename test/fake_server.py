@@ -16,6 +16,7 @@ OK = {
     "sbom": {"id": "s1", "components": 1, "format": "CycloneDX", "spec_version": "1.5"},
     "new": {},
     "created": True,
+    "evidence_receipt": {"dsseEnvelope": {"payload": "cmVjZWlwdA=="}},
 }
 
 # What attestation-uploads answers: one image, built by a trusted publisher.
@@ -98,7 +99,8 @@ class H(BaseHTTPRequestHandler):
             elif path.endswith("/build-config-uploads"):
                 body = BUILD_CONFIG
             else:
-                body = OK
+                # 200: an Affectra that couldn't sign a receipt.
+                body = OK if int(status) == 201 else {**OK, "evidence_receipt": None}
             ctype = "application/json"
         elif int(status) == 404 and path.endswith("/release-parts"):
             # The second part isn't in Affectra.

@@ -114,6 +114,12 @@ outputs:
   sbom-ids:
     description: IDs of the uploaded SBOMs, one per line, in file order
     value: ${{ steps.upload.outputs.sbom-ids }}
+  evidence-receipts:
+    description: >-
+      Paths of the evidence receipts, one JSON file per SBOM: Affectra's signed statement that
+      it recorded the SBOM. Keep them outside Affectra, e.g. with actions/upload-artifact.
+      Empty if Affectra sent none (an older version, or it couldn't sign at that moment).
+    value: ${{ steps.upload.outputs.evidence-receipts }}
   attestation-ids:
     description: IDs of the uploaded build provenance attestations, one per line, in file order
     value: ${{ steps.upload.outputs.attestation-ids }}
