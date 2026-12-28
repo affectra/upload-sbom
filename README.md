@@ -26,7 +26,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # ... build, and write your SBOMs (Syft, cdxgen, Yocto, ESP-IDF, ...)
-      - uses: affectra/upload-sbom@07cf6e5ce7a6d2dec0b49e6f527df5882f137111 # v2.2.0
+      - uses: affectra/upload-sbom@40b36514d359dd8395a41f2f5c1b724f78a5aa3a # v2.5.0
         with:
           organization: acme
           product: Gateway
@@ -53,7 +53,7 @@ ML-BOM, or SPDX 3 with the AI and Dataset profiles) next to the firmware SBOM. B
 SBOMs to this action: list them in `sbom`, one per line, and they go to the same release.
 
 ```yaml
-      - uses: affectra/upload-sbom@07cf6e5ce7a6d2dec0b49e6f527df5882f137111 # v2.2.0
+      - uses: affectra/upload-sbom@40b36514d359dd8395a41f2f5c1b724f78a5aa3a # v2.5.0
         with:
           organization: acme
           product: Door camera
