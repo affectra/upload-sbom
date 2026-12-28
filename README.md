@@ -122,6 +122,33 @@ their SBOMs.
 The parts go last, after the uploads, and replace the release's list of parts. Each part
 must already be in Affectra, so run their uploads first, for example in earlier jobs.
 
+### Keep the evidence receipts
+
+For each SBOM, Affectra answers with a signed receipt that it recorded the file. The action
+writes each receipt to a JSON file and lists the paths in `evidence-receipts`. Keep them
+outside Affectra, for example with the build:
+
+```yaml
+      - uses: affectra/upload-sbom@v2
+        id: affectra
+        with:
+          organization: acme
+          product: Gateway
+          version: ${{ github.ref_name }}
+          sbom: build/sbom/*.cdx.json
+      - uses: actions/upload-artifact@v4
+        if: steps.affectra.outputs.evidence-receipts != ''
+        with:
+          name: affectra-evidence-receipts
+          path: ${{ steps.affectra.outputs.evidence-receipts }}
+```
+
+GitHub deletes artifacts after their retention period, 90 days by default. To keep receipts
+longer, attach them to the release or store them in your archive. A receipt names your
+organization; anyone who can read the repository can download its artifacts.
+[Match-time evidence](https://docs.affectra.eu/guides/match-time-evidence/) explains what a
+receipt proves.
+
 ## Documentation
 
 Everything else is in the Affectra documentation:

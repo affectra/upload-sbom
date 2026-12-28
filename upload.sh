@@ -411,6 +411,18 @@ warnings() {
 	done < <(jq -r '.warnings[]?' <<<"$body")
 }
 
+# keep_receipt writes the answer's evidence receipt to a file of its own and adds it to
+# receipts. An older Affectra sends none, and null when it couldn't sign one.
+receipts="" receipts_dir="" receipts_count=0
+keep_receipt() {
+	jq -e '.evidence_receipt | type == "object"' <<<"$body" >/dev/null || return 0
+	[ -n "$receipts_dir" ] || receipts_dir=$(mktemp -d "${RUNNER_TEMP:-${TMPDIR:-/tmp}}/affectra-receipts.XXXXXX")
+	receipts_count=$((receipts_count + 1))
+	local file="$receipts_dir/evidence-receipt-$receipts_count.json"
+	jq '.evidence_receipt' <<<"$body" >"$file"
+	receipts+="$file"$'\n'
+}
+
 sbom_ids="" rows="" failed=0
 for f in "${sbom_files[@]}"; do
 	bundle=$(bundle_for "$f")
@@ -444,6 +456,7 @@ for f in "${sbom_files[@]}"; do
 	announce
 	sbom_id=$(jq -r '.sbom.id' <<<"$body")
 	sbom_ids+="$sbom_id"$'\n'
+	keep_receipt
 	if [ "$(jq -r '.created' <<<"$body")" = true ]; then
 		state="uploaded"
 	else
@@ -619,6 +632,7 @@ if [ -n "$release_id" ]; then
 	output release-url "$release_url"
 	output compare-url "$compare_url"
 	output sbom-ids "${sbom_ids%$'\n'}"
+	output evidence-receipts "${receipts%$'\n'}"
 	output attestation-ids "${attestation_ids%$'\n'}"
 	output model-signature-ids "${model_signature_ids%$'\n'}"
 	output build-config-id "$build_config_id"

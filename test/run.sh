@@ -90,6 +90,23 @@ check "Retry-After at the cap: waits" 0 2 "300" "uploaded" 429:300 201
 check "other 4xx: no retry" 1 1 "" "upload failed (400)" 400
 check "503 is retried with backoff" 0 3 "1 2" "uploaded" 503 503 201
 
+# The receipt goes to a file that outlives the script; without one the output is empty.
+check "evidence receipt" 0 1 "" "uploaded" 201
+receipt=$(grep -A1 '^evidence-receipts<<' "$work/ghout" | tail -n 1)
+if [ "$(jq -r .dsseEnvelope.payload "$receipt" 2>/dev/null)" = "cmVjZWlwdA==" ]; then
+	echo "ok   evidence receipt: file and output"
+else
+	echo "FAIL evidence receipt: no file at '$receipt'"
+	failures=$((failures + 1))
+fi
+check "no evidence receipt" 0 1 "" "uploaded" 200
+if [ -z "$(grep -A1 '^evidence-receipts<<' "$work/ghout" | tail -n 1)" ] && grep -q '^evidence-receipts<<' "$work/ghout"; then
+	echo "ok   no evidence receipt: empty output"
+else
+	echo "FAIL no evidence receipt: the output isn't empty"
+	failures=$((failures + 1))
+fi
+
 # Build provenance goes after the SBOM, as raw JSON, to attestation-uploads.
 provenance="fw.provenance.sigstore.json"
 check "provenance after the SBOM" 0 2 "" "fw.provenance.sigstore.json: uploaded (build provenance, 1 images, verified)" 201
